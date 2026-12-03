@@ -40,6 +40,16 @@ A registered app that is not in Developer Mode also needs its client token. Add 
     android:value="YOUR_CLIENT_TOKEN" />
 ```
 
+## App signature
+
+Debug builds, including CI, are signed with the committed keystore `android/debug.keystore`. The alias is `androiddebugkey` and both passwords are `android` (the usual Android debug credentials).
+
+Wearables Developer Center project **Raud**, package `com.ramses.glasses_recorder`. The **App signature** field wants the certificate SHA-256 as base64url with the padding removed:
+
+```
+FjXRq3ykF8cG377u_DniPC8R0bQgi1TmwsVEDpDh4kA
+```
+
 ## Deep link
 
 Meta AI returns to the app with the scheme `glassesrecorder`. The intent filter is on `MainActivity` in `android/app/src/main/AndroidManifest.xml`. Register that same scheme on the Developer Center app. `app_links` forwards the callback to `MetaWearablesDat.handleUrl`.

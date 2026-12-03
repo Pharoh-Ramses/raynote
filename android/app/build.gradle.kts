@@ -27,11 +27,43 @@ android {
         manifestPlaceholders["mwdatApplicationId"] = mwdatApplicationId
     }
 
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    // The arm64 debug APK is the sideload artifact. Keep only arm64-v8a and
+    // compress native libraries and dex so that file is smaller to share.
+    // `flutter build apk --debug` leaves this unset and stays a fat APK.
+    val arm64Only = providers.gradleProperty("target-platform").orNull == "android-arm64"
+    if (arm64Only) {
+        packaging {
+            jniLibs {
+                excludes += setOf(
+                    "lib/armeabi-v7a/**",
+                    "lib/x86/**",
+                    "lib/x86_64/**",
+                )
+                useLegacyPackaging = true
+            }
+            dex {
+                useLegacyPackaging = true
+            }
         }
     }
 }
