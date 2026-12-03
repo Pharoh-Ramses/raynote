@@ -32,10 +32,26 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      - run: flutter build apk --debug --target-platform android-arm64
+      - name: Keep the arm64 debug APK
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-debug.apk dist/glasses-recorder-arm64-debug.apk
+          ls -lh dist/glasses-recorder-arm64-debug.apk
       - run: flutter build apk --debug
+
+      - name: Check signature and manifest metadata
+        run: |
+          python3 tool/check_apk.py dist/glasses-recorder-arm64-debug.apk README.md
 
       - uses: actions/upload-artifact@v4
         with:
           name: glasses-recorder-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glasses-recorder-arm64-debug-apk
+          path: dist/glasses-recorder-arm64-debug.apk
           if-no-files-found: error
