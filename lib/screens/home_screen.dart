@@ -11,6 +11,7 @@ import 'package:glasses_recorder/screens/note_detail_screen.dart';
 import 'package:glasses_recorder/screens/settings_screen.dart';
 import 'package:glasses_recorder/services/recording_keep_alive.dart';
 import 'package:glasses_recorder/services/recording_store.dart';
+import 'package:glasses_recorder/services/stream_session_stop_gate.dart';
 import 'package:glasses_recorder/services/transcription_service.dart';
 import 'package:glasses_recorder/theme.dart';
 import 'package:glasses_recorder/wav_writer.dart';
@@ -82,6 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
   BackgroundWavWriter? _writer;
   String? _activeRecordingPath;
   final RecordingKeepAlive _keepAlive = RecordingKeepAlive();
+  final StreamSessionStopGate _stopGate = StreamSessionStopGate();
   bool _keepAliveArmed = false;
 
   @override
@@ -106,8 +108,10 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _deviceAvailable = available);
     });
     _sessionSub = MetaWearablesDat.streamSessionStateStream().listen((state) {
-      if (state == StreamSessionState.stopped &&
-          (_recording || _writer != null)) {
+      // Android replays STOPPED as soon as the stream is attached, before
+      // Stream.start(). That idle value must not cancel this take.
+      if (!_stopGate.shouldEndRecording(state)) return;
+      if (_recording || _writer != null) {
         unawaited(_stop(sessionAlreadyStopped: true));
       }
     });
@@ -1184,9 +1188,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                ready
-                    ? 'Tap to record from Ray-Ban Meta'
-                    : 'Ray-Ban Meta mic · Ask people nearby before recording',
+                _busy
+                    ? 'Connecting to glasses…'
+                    : ready
+                        ? 'Tap to record from Ray-Ban Meta'
+                        : 'Ray-Ban Meta mic · Ask people nearby before recording',
                 style: TextStyle(color: p.textTertiary, fontSize: 11.5),
               ),
             ],
