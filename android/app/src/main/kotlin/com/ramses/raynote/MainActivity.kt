@@ -1,4 +1,4 @@
-package com.ramses.glasses_recorder
+package com.ramses.raynote
 
 import io.flutter.embedding.android.FlutterFragmentActivity
 

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 const int wavSampleRate = 16000;
@@ -156,4 +157,121 @@ Future<void> _wavIsolateMain((SendPort, String) message) async {
       return;
     }
   }
+}
+
+/// Computes a normalized RMS loudness value (`0.0` to `1.0`) from PCM16
+/// little-endian audio bytes, shaped with a gentle speech-friendly curve.
+double computePcm16Rms(Uint8List pcm) {
+  final sampleCount = pcm.length ~/ 2;
+  if (sampleCount == 0) return 0.0;
+  final view = ByteData.sublistView(pcm);
+  double sumSquares = 0;
+  for (var i = 0; i < sampleCount; i++) {
+    final sample = view.getInt16(i * 2, Endian.little) / 32768.0;
+    sumSquares += sample * sample;
+  }
+  final rms = math.sqrt(sumSquares / sampleCount);
+  // Speech typically sits around -24 dB to -6 dB; boost gently for visual clarity.
+  return math.pow((rms * 3.4).clamp(0.0, 1.0), 0.72).toDouble();
+}
+
+/// Extracts [bars] normalized amplitude values (`0.08` to `1.0`) from a PCM16
+/// WAV file for waveform visualization and scrubbing.
+Future<List<double>> extractWavWaveform(File file, {int bars = 56}) async {
+  if (bars <= 0 || !file.existsSync()) return const [];
+  final length = await file.length();
+  final dataBytes = length - wavHeaderBytes;
+  final totalSamples = dataBytes ~/ 2;
+  if (totalSamples <= 0) {
+    return List<double>.filled(bars, 0.12);
+  }
+
+  final handle = await file.open(mode: FileMode.read);
+  try {
+    final result = List<double>.filled(bars, 0.1);
+    final samplesPerBar = totalSamples / bars;
+    // Sample at most 160 points per bar to stay instant even on hour-long files.
+    const maxSamplesPerBucket = 160;
+    final sampleBuf = Uint8List(2);
+
+    double maxPeak = 0.001;
+    final rawLevels = List<double>.filled(bars, 0.0);
+
+    for (var b = 0; b < bars; b++) {
+      final startSample = (b * samplesPerBar).floor();
+      final endSample = math.min(
+        totalSamples,
+        math.max(startSample + 1, ((b + 1) * samplesPerBar).floor()),
+      );
+      final bucketSamples = endSample - startSample;
+      final stride = math.max(1, bucketSamples ~/ maxSamplesPerBucket);
+
+      if (bucketSamples <= 2048) {
+        final byteStart = wavHeaderBytes + startSample * 2;
+        await handle.setPosition(byteStart);
+        final chunk = await handle.read(bucketSamples * 2);
+        final view = ByteData.sublistView(chunk);
+        final count = chunk.length ~/ 2;
+        double sumSq = 0;
+        var sampled = 0;
+        for (var i = 0; i < count; i += stride) {
+          final v = view.getInt16(i * 2, Endian.little) / 32768.0;
+          sumSq += v * v;
+          sampled++;
+        }
+        final rms = sampled > 0 ? math.sqrt(sumSq / sampled) : 0.0;
+        rawLevels[b] = rms;
+        if (rms > maxPeak) maxPeak = rms;
+      } else {
+        double sumSq = 0;
+        var sampled = 0;
+        for (var s = startSample; s < endSample; s += stride) {
+          await handle.setPosition(wavHeaderBytes + s * 2);
+          final read = await handle.readInto(sampleBuf);
+          if (read < 2) break;
+          final v =
+              ByteData.sublistView(sampleBuf).getInt16(0, Endian.little) /
+              32768.0;
+          sumSq += v * v;
+          sampled++;
+        }
+        final rms = sampled > 0 ? math.sqrt(sumSq / sampled) : 0.0;
+        rawLevels[b] = rms;
+        if (rms > maxPeak) maxPeak = rms;
+      }
+    }
+
+    for (var b = 0; b < bars; b++) {
+      final normalized = (rawLevels[b] / maxPeak).clamp(0.0, 1.0);
+      result[b] = 0.1 + 0.9 * math.pow(normalized, 0.75).toDouble();
+    }
+    return result;
+  } finally {
+    await handle.close();
+  }
+}
+
+/// Generates a soft spoken-cadence harmonic PCM16 clip for debug previews/tests.
+Uint8List generateSamplePcm16({Duration duration = const Duration(seconds: 18)}) {
+  final sampleCount = (wavSampleRate * duration.inMilliseconds) ~/ 1000;
+  final bytes = Uint8List(sampleCount * 2);
+  final view = ByteData.sublistView(bytes);
+  for (var i = 0; i < sampleCount; i++) {
+    final t = i / wavSampleRate;
+    // Natural phrase rhythm with pauses so the waveform looks realistic.
+    final phrase = 0.5 + 0.5 * math.sin(t * 1.15);
+    final syllable = 0.5 + 0.5 * math.sin(t * 9.3 + math.sin(t * 2.1));
+    final pauseGate =
+        ((t > 3.6 && t < 4.4) || (t > 9.4 && t < 10.3) || (t > 14.8 && t < 15.4))
+        ? 0.08
+        : 1.0;
+    final env = (0.12 + 0.88 * phrase * syllable) * pauseGate;
+    final tone =
+        0.55 * math.sin(2 * math.pi * 220 * t) +
+        0.30 * math.sin(2 * math.pi * 330 * t) +
+        0.15 * math.sin(2 * math.pi * 440 * t);
+    final sample = (tone * env * 12000).round().clamp(-32768, 32767);
+    view.setInt16(i * 2, sample, Endian.little);
+  }
+  return bytes;
 }
