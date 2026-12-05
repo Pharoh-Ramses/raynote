@@ -36,12 +36,16 @@ class SummaryResult {
 }
 
 class TranscriptionService {
-  TranscriptionService({HttpClient? httpClient})
+  TranscriptionService({HttpClient? httpClient, this._baseUrlOverride})
     : _client = httpClient ?? HttpClient() {
     _client.connectionTimeout = const Duration(seconds: 25);
   }
 
   final HttpClient _client;
+  final String? _baseUrlOverride;
+
+  String _baseUrl(AppSettings settings) =>
+      _baseUrlOverride ?? settings.effectiveBaseUrl;
 
   Future<TranscriptionResult> transcribeAndSummarize({
     required File audioFile,
@@ -119,7 +123,7 @@ class TranscriptionService {
       );
     }
 
-    final uri = Uri.parse('${settings.effectiveBaseUrl}/chat/completions');
+    final uri = Uri.parse('${_baseUrl(settings)}/chat/completions');
     final payload = {
       'model': settings.effectiveSummaryModel,
       'temperature': 0.2,
@@ -154,7 +158,10 @@ class TranscriptionService {
     required File audioFile,
     required AppSettings settings,
   }) async {
-    final uri = Uri.parse('${settings.effectiveBaseUrl}/audio/transcriptions');
+    final isGrok = settings.provider == AiProvider.grok;
+    final uri = Uri.parse(
+      '${_baseUrl(settings)}${isGrok ? '/stt' : '/audio/transcriptions'}',
+    );
     final boundary =
         '----GlassesRecorderBoundary${DateTime.now().microsecondsSinceEpoch}${math.Random().nextInt(99999)}';
     final fileBytes = await audioFile.readAsBytes();
@@ -172,7 +179,11 @@ class TranscriptionService {
     }
 
     addField('model', settings.effectiveTranscriptionModel);
-    addField('response_format', 'verbose_json');
+    if (isGrok) {
+      addField('format', 'true');
+    } else {
+      addField('response_format', 'verbose_json');
+    }
     if (settings.provider == AiProvider.openAi) {
       addField('timestamp_granularities[]', 'segment');
     }
@@ -208,7 +219,7 @@ class TranscriptionService {
     final decoded = _decodeJsonMap(responseText);
     final text = (decoded['text'] as String?)?.trim() ?? '';
     final segments = <TranscriptSegment>[];
-    final rawSegments = decoded['segments'];
+    final rawSegments = decoded[isGrok ? 'words' : 'segments'];
     if (rawSegments is List) {
       for (final item in rawSegments) {
         if (item is Map) {

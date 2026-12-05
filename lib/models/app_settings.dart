@@ -44,6 +44,15 @@ enum AiProvider {
     defaultSummaryModel: 'llama-3.3-70b-versatile',
     keyHint: 'gsk_...',
   ),
+  grok(
+    id: 'grok',
+    label: 'Grok (xAI)',
+    subtitle: 'Grok Voice Transcribe + Grok summaries',
+    defaultBaseUrl: 'https://api.x.ai/v1',
+    defaultTranscriptionModel: 'grok-voice-transcribe-2.0',
+    defaultSummaryModel: 'grok-4.7',
+    keyHint: 'xai-...',
+  ),
   gemini(
     id: 'gemini',
     label: 'Gemini',
