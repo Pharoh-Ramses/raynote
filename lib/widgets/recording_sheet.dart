@@ -232,6 +232,14 @@ class _LiveRecordingStudioState extends State<LiveRecordingStudio>
                     fontWeight: FontWeight.w500,
                   ),
                 ),
+                if (!widget.stopping) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Locking the phone keeps recording. Stop here or from the notification.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.textTertiary, fontSize: 12.5),
+                  ),
+                ],
               ],
             ),
           ),

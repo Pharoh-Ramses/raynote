@@ -9,6 +9,7 @@ import 'package:glasses_recorder/models/app_settings.dart';
 import 'package:glasses_recorder/models/recording.dart';
 import 'package:glasses_recorder/screens/note_detail_screen.dart';
 import 'package:glasses_recorder/screens/settings_screen.dart';
+import 'package:glasses_recorder/services/recording_keep_alive.dart';
 import 'package:glasses_recorder/services/recording_store.dart';
 import 'package:glasses_recorder/services/transcription_service.dart';
 import 'package:glasses_recorder/theme.dart';
@@ -80,6 +81,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   BackgroundWavWriter? _writer;
   String? _activeRecordingPath;
+  final RecordingKeepAlive _keepAlive = RecordingKeepAlive();
+  bool _keepAliveArmed = false;
 
   @override
   void initState() {
@@ -108,10 +111,22 @@ class _HomeScreenState extends State<HomeScreen> {
         unawaited(_stop(sessionAlreadyStopped: true));
       }
     });
+    _keepAlive.listenForStop(() {
+      if (!_recording || _stopping) return;
+      unawaited(_stop());
+    });
     _sessionErrorSub = MetaWearablesDat.streamSessionErrorStream().listen((
       error,
     ) {
-      if (error.code == 'stoppedForBackground') return;
+      if (error.code == 'stoppedForBackground') {
+        if (_recording || _writer != null) {
+          _setMessage(
+            'Recording stopped when the phone left the foreground. '
+            'Audio saved up to that point is in your notes.',
+          );
+        }
+        return;
+      }
       _setMessage(error.message);
     });
     _linkSub = _links.uriLinkStream.listen((uri) {
@@ -252,6 +267,11 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
 
+      // Foreground start: Android 14+ rejects a background launch of the
+      // service, and DAT refuses a new session once the app is backgrounded.
+      await _keepAlive.arm();
+      _keepAliveArmed = true;
+
       final directory = await getApplicationDocumentsDirectory();
       final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
       path = '${directory.path}/glasses-$stamp.wav';
@@ -345,6 +365,9 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (error) {
       _setMessage('Could not finish the WAV file: $error');
     }
+    // Drop the service only after the WAV header is patched. While the phone
+    // is locked, that keep-alive is what lets this finish.
+    await _disarmKeepAlive();
 
     _recording = false;
     _startedAt = null;
@@ -376,6 +399,17 @@ class _HomeScreenState extends State<HomeScreen> {
       _activeRecordingPath = null;
     }
     await _discardCapture(audio, writer, path);
+    await _disarmKeepAlive();
+  }
+
+  Future<void> _disarmKeepAlive() async {
+    if (!_keepAliveArmed) return;
+    _keepAliveArmed = false;
+    try {
+      await _keepAlive.disarm();
+    } on PlatformException catch (error) {
+      _setMessage(error.message ?? error.code);
+    }
   }
 
   Future<void> _discardCapture(
@@ -594,6 +628,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (wasRecording) {
       unawaited(MetaWearablesDat.stopStreamSession(null));
     }
+    if (_keepAliveArmed) {
+      _keepAliveArmed = false;
+      unawaited(_keepAlive.disarm());
+    }
     unawaited(_registrationSub?.cancel());
     unawaited(_deviceSub?.cancel());
     unawaited(_sessionSub?.cancel());
@@ -809,7 +847,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: Icons.visibility_outlined,
                 title: '3. Transparent recording',
                 subtitle:
-                    'A red ● Recording bar stays visible on screen the whole time. Ask people nearby first.',
+                    'A notification stays up while recording, including with the phone locked. Ask people nearby first.',
               ),
             ],
           ),

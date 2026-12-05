@@ -67,8 +67,23 @@ On the phone:
 
 1. Tap **Connect glasses**. Android Bluetooth permission is requested first, then Meta AI opens for DAT registration. Approve it and return to this app.
 2. Tap **Record**. The app calls `requestAndroidPermissions`, then `requestCameraPermission`, then `requestMicrophonePermission`. If the microphone prompt is denied, capture does not start and the screen says so. Camera denial also blocks capture, because DAT audio only flows while a camera stream is active.
-3. The red **● Recording** bar stays up and the timer runs. Ask the people around you before you record. This is not a silent recorder.
-4. Speak, tap **Stop**. The WAV is in the app documents directory and appears in the list. Play it or delete it.
+3. The red **● Recording** bar stays up and the timer runs. Android shows a persistent **RayNote is recording** notification with **Stop**. The first time, allow notifications. Ask the people around you before you record. This is not a silent recorder.
+4. Speak, tap **Stop** (or the notification action). The WAV is in the app documents directory and appears in the list. Play it or delete it.
+
+### Phone locked or app in the background
+
+DAT stops the glasses stream when the app is no longer visible unless background streaming was enabled first. RayNote enables it when recording starts, while the app is still in the foreground. The plugin then runs a `connectedDevice` foreground service and a partial wake lock until stop. Audio frames still arrive on the DAT stream and the WAV is still written on its background isolate. That service type is Meta's contract for this link. It is not a `microphone` service, and the app does not request a battery-optimization exemption.
+
+Lock the phone, switch apps, or leave RayNote. Recording continues until you tap Stop, or until you swipe RayNote away (that ends the session).
+
+Manual check on the Pixel 10 Pro XL:
+
+1. Connect the glasses, tap **Record**, and allow notifications if asked.
+2. Confirm the ongoing notification and its **Stop** action.
+3. Lock the phone for 5 minutes while talking to the glasses now and then. Leave a few seconds of silence between phrases so a gap would be obvious.
+4. Unlock, tap **Stop**, and play the note. The timer should cover the locked interval and the audio should be one continuous take, with no cut at the moment of locking.
+5. Record again, press Home for a minute, return, and stop. Same expectation.
+6. Record again and tap **Stop** on the notification while the phone is locked. Unlock and confirm the note was saved.
 
 ### Glasses microphone, not the phone microphone
 
@@ -77,7 +92,8 @@ DAT audio does not use the phone mic or Bluetooth HFP. After a recording plays b
 ## Limits
 
 - Tuned for the wearer's voice, not a far room.
-- The phone has to stay nearby and paired.
+- The phone has to stay nearby and paired. It can be locked, and RayNote can be in the background. Swiping the app away ends the recording.
+- No battery-optimization exemption. The foreground service and partial wake lock cover a locked screen.
 - No "Hey Meta" trigger. Start and stop are buttons in the app.
 - Frames are PCM16 little-endian, mono, 16 kHz, written off the UI isolate. The RIFF sizes are filled in when recording stops.
 - `com.meta.wearable.mwdat.ANALYTICS_OPT_OUT` is true, which also turns off DAT crash reporting (DAT 1.1 combined flag).
