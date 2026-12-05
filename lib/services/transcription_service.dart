@@ -179,9 +179,7 @@ class TranscriptionService {
     }
 
     addField('model', settings.effectiveTranscriptionModel);
-    if (isGrok) {
-      addField('format', 'true');
-    } else {
+    if (!isGrok) {
       addField('response_format', 'verbose_json');
     }
     if (settings.provider == AiProvider.openAi) {

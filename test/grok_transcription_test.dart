@@ -21,8 +21,15 @@ void main() {
         );
         expect(request.headers.contentType?.mimeType, 'multipart/form-data');
         expect(body, contains('name="model"\r\n\r\ngrok-voice-transcribe-2.0'));
-        expect(body, contains('name="format"\r\n\r\ntrue'));
+        expect(body, isNot(contains('name="format"')));
+        expect(body, isNot(contains('name="language"')));
         expect(body, contains('name="file"; filename="sample.wav"'));
+        expect(
+          body,
+          endsWith(
+            '\u0001\u0002\u0003\r\n--${request.headers.contentType!.parameters['boundary']}--\r\n',
+          ),
+        );
         request.response.write(
           jsonEncode({
             'text': 'Hello there.',
